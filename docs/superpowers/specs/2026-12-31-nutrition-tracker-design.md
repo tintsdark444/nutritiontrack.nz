@@ -31,3 +31,11 @@ Looks like a different app. Presents guesses as facts. Scolds about eating.
 
 ## Left to the builder
 Storage layout, estimate prompt, wording, default goals (proposed: 160 g protein, 2,200 kcal, both plainly editable).
+
+## Website version (approved 2026-12-31)
+- Same `web/index.html`. Without `window.claude` it is a website: food is kept in the browser's `localStorage`, on that device only. It does not share food with the Claude page.
+- No estimates and no photos. "Log food" opens straight on the number fields, with foods logged before underneath, filtered by the name being typed. Tapping one adds it; if numbers were already typed, it fills the current food instead so nothing is lost.
+- The page says where food is kept, and says so if the browser blocks storage.
+- Can be added to a phone's Home Screen (icon and manifest). The root page forwards to `web/`.
+- Approaches: one page for both (picked, as in My shifts); a separate website file (two copies to keep in step); accounts and a server (sync, but costs and other people's data to look after).
+- Not now: backup file, food database, sync, custom domain setup in the repository until the domain is ready.

@@ -2,6 +2,11 @@
 <html lang="en"><head><meta charset="utf-8">
 <title>Nutrition tracker</title>
 <meta name="claude:search" content="A personal nutrition tracker and food log. Describe a meal or add a photo and Claude estimates calories, protein, carbs and fat to check before saving; numbers can also be typed by hand. Shows protein left today, meals by day, a weekly protein chart, goals, a streak and a consistency grid. Dark, minimal dashboard with coral accents. Also: calorie counter, macro tracker, food diary.">
+<meta name="description" content="Log what you eat and follow your protein, calories, carbs and fat. Saved on your own device.">
+<meta name="theme-color" content="#0b0c0e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.png"><link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-title" content="Nutrition">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
 <style>
@@ -127,7 +132,7 @@ body.drop{outline:4px solid var(--acc);outline-offset:-4px}
 <p id="gn" class="goal" hidden>These are only a starting point. Set the goals that suit you.</p></div></div></section>
 <section class="panel"><div class="ph"><h2>Consistency</h2><p id="hs"></p></div><div class="pb"><div class="heat" id="heat" role="img"></div><div class="hf"><span id="h0"></span><span><i></i>Logged<i class="on"></i>Protein goal reached</span></div></div></section>
 </div></div>
-<footer>“Estimate” means the numbers came from Claude and can be off, mostly on portion size. Tap a food to correct it.</footer>
+<footer id="foot">“Estimate” means the numbers came from Claude and can be off, mostly on portion size. Tap a food to correct it.</footer>
 </main>
 <dialog id="dlg" aria-labelledby="dt"><div id="box"></div><p id="derr" role="alert"></p></dialog>
 <div id="toast" role="status" hidden></div>
@@ -182,6 +187,17 @@ const df=o=>s=>toD(s).toLocaleDateString([],o),md=df({month:'short',day:'numeric
 const R=Math.round,n0=n=>R(n).toLocaleString(),today=()=>ymd(new Date()),uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const PLUS='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
 const LOW={protein:10,kcal:1000},TOP={protein:500,kcal:9999};
+// As a normal website there is no Claude: numbers are typed in, and this browser keeps the food, on this device only.
+const site=!window.claude;
+if(site)$('foot').textContent='Your food is saved in this browser, on this device only. Clearing the browser’s data removes it. Tap a food to change it.';
+function localDb(){const K='nutrition-tracker',ls=[],get=()=>{try{const v=JSON.parse(localStorage.getItem(K));return v&&typeof v==='object'?v:{}}catch{return{}}};
+  localStorage.getItem(K);   // throws here if the browser blocks storage
+  const metadata={fromCache:false},one=(all,p)=>({id:p.split('/')[1],exists:p in all,data:()=>all[p],metadata}),fire=()=>{const all=get();ls.forEach(f=>f(all))},on=f=>{ls.push(f);f(get())};
+  // Reads the saved copy again before every write, so two open tabs keep each other's food.
+  const change=async f=>{const all=get();f(all);try{localStorage.setItem(K,JSON.stringify(all))}catch(e){throw{code:e?.name==='QuotaExceededError'?'quota_exceeded':'unavailable'}}navigator.storage?.persist?.().catch(()=>{});fire()};
+  addEventListener('storage',e=>{if(e.key===K||e.key===null)fire()});
+  return{doc:p=>({set:d=>change(a=>{a[p]=d}),update:d=>change(a=>{if(!a[p])throw{code:'invalid_argument'};a[p].foods={...a[p].foods,...d.foods}}),onSnapshot:f=>on(all=>f(one(all,p)))}),
+    collection:c=>{const q={orderBy:()=>q,limit:()=>q,onSnapshot:f=>on(all=>{const docs=Object.keys(all).filter(k=>k.startsWith(c+'/')).map(k=>one(all,k));f({docs,empty:!docs.length,metadata})})};return q}}}
 let db=null,sample=null,images=null,noClaude=false,ready=false,problem='',days={},goals={protein:160,kcal:2200},goalSet=false,goalLive=false,view=today(),lastDay=today(),ed=null,ctl=null,pic=null,picUrl='',known=[],saving=false;
 
 // ---- drawing ----
@@ -222,7 +238,7 @@ function drawGoals(){for(const[i,k]of[['gp','protein'],['gk','kcal']]){if(docume
 // ---- saving ----
 let tt;function toast(msg,undo){clearTimeout(tt);const t=$('toast');t.textContent=msg;t.hidden=false;t.style.paddingRight=undo?'':'16px';
   if(undo){const b=document.createElement('button');b.textContent='Undo';b.onclick=()=>{t.hidden=true;undo()};t.append(b)}tt=setTimeout(()=>t.hidden=true,undo?12000:6000)}
-const why=e=>e?.code==='quota_exceeded'?'Storage for this page is full, so nothing new can be saved.':e?.code==='invalid_argument'?'Only the owner of this page can save food.':'Couldn’t save. Check your connection and try again.';
+const why=e=>e?.code==='quota_exceeded'?'Storage for this page is full, so nothing new can be saved.':e?.code==='invalid_argument'?'Only the owner of this page can save food.':site?'Couldn’t save in this browser. If you’re in a private window, open the page in a normal one.':'Couldn’t save. Check your connection and try again.';
 const queue={};
 // Writes only the foods that changed, so a second device's foods on the same day are kept. null removes a food.
 function push(date,patch){const run=async()=>{const ref=db.doc('days/'+date);
@@ -242,7 +258,7 @@ const SAY={cancelled:'',not_granted:'Claude needs your permission to estimate fo
 const say=(e)=>SAY[e?.code]??'The estimate didn’t work this time. Try again, or enter the numbers yourself.';
 const blank=()=>({name:'',portion:'',kcal:'',protein:'',carbs:'',fat:'',est:false});
 function setPic(b){if(picUrl)URL.revokeObjectURL(picUrl);pic=b;picUrl=b?URL.createObjectURL(b):''}
-function openLog(meal,text=''){if($('dlg').open)return;setPic(null);ed={k:'ask',date:view,meal:meal||(view===today()?mealAt(new Date().getHours()):'Breakfast'),text,items:[]};show()}
+function openLog(meal,text=''){if($('dlg').open)return;setPic(null);ed={k:'ask',date:view,meal:meal||(view===today()?mealAt(new Date().getHours()):'Breakfast'),text,items:site?[blank()]:[]};if(site)ed.k='check';show();if(site)$('n0').focus()}
 const segs=()=>`<div class="seg" role="group" aria-label="Meal">${MEALS.map(m=>`<button type="button" data-m="${m}" aria-pressed="${ed.meal===m}">${m}</button>`).join('')}</div>`;
 const LBL={kcal:'Calories',protein:'Protein, g',carbs:'Carbs, g',fat:'Fat, g'};
 const item=(f,i)=>`<div class="it"><label class="f">Food<input id="n${i}" data-i="${i}" data-k="name" maxlength="80" autocomplete="off" value="${esc(f.name)}"></label><label class="f">Amount<input id="q${i}" data-i="${i}" data-k="portion" maxlength="60" autocomplete="off" value="${esc(f.portion)}"></label>${KEYS.map(k=>`<label class="f">${LBL[k]}<input id="${k}${i}" data-i="${i}" data-k="${k}" inputmode="decimal" autocomplete="off" placeholder="0" value="${esc(f[k])}"></label>`).join('')}<div class="end"><span id="t${i}">${tag(f)}</span>${ed.k==='edit'||ed.items.length<2?'':`<button type="button" data-x="${i}">Remove</button>`}</div></div>`;
@@ -255,18 +271,18 @@ ${pic?`<div class="pic"><img src="${picUrl}" alt="Your photo"><button type="butt
 ${noClaude?'<p>Claude can’t estimate in this view, so enter the numbers yourself.</p>':''}
 <div class="row">${noClaude?'':'<button type="button" class="main" id="go">Estimate</button>'}<span${images?'':' hidden'}><input type="file" id="file" accept="image/*" aria-label="Add a photo"><label class="btn" for="file">${pic?'Change photo':'Add photo'}</label></span><button type="button" id="hand">Enter numbers</button><button type="button" id="no">Cancel</button></div><div id="hits"></div>`;
   if(k==='busy')b.innerHTML=`<h2 id="dt" tabindex="-1">Estimating</h2><p>This can take up to a minute.</p>${pic?`<div class="pic"><img src="${picUrl}" alt="Your photo"></div>`:''}<div class="wait"><i></i></div><div class="row"><button type="button" id="stop">Stop</button></div>`;
-  if(k==='check'||k==='edit')b.innerHTML=`<h2 id="dt" tabindex="-1">${k==='edit'?'Edit food':ed.items.some(f=>f.est)?'Check the estimate':'Enter the numbers'}${esc(day)}</h2>${segs()}${ed.items.map(item).join('')}
+  if(k==='check'||k==='edit')b.innerHTML=`<h2 id="dt" tabindex="-1">${k==='edit'?'Edit food':site?'Log food':ed.items.some(f=>f.est)?'Check the estimate':'Enter the numbers'}${esc(day)}</h2>${segs()}${ed.items.map(item).join('')}
 <div class="sum" style="margin-top:16px;padding-inline:0"><span>Total</span><span id="dsum">${totals()}</span></div>
-<div class="row" style="margin-top:0"><button type="button" class="main" id="keep"${saving?' disabled':''}>${saving?'Saving…':k==='edit'?'Save changes':'Save'}</button>${k==='edit'?'<button type="button" id="del">Remove food</button>':'<button type="button" id="more">Add a food</button><button type="button" id="back">Back</button>'}${k==='edit'?'<button type="button" id="no">Cancel</button>':''}</div>`;
+<div class="row" style="margin-top:0"><button type="button" class="main" id="keep"${saving?' disabled':''}>${saving?'Saving…':k==='edit'?'Save changes':'Save'}</button>${k==='edit'?'<button type="button" id="del">Remove food</button>':'<button type="button" id="more">Add a food</button>'+(site?'':'<button type="button" id="back">Back</button>')}${k==='edit'||site?'<button type="button" id="no">Cancel</button>':''}</div>${site&&k==='check'?'<div id="hits"></div>':''}`;
   if(!$('dlg').open)$('dlg').showModal();
-  if(k==='ask'){hits();$('what').focus()}else $('dt').focus()}
-function hits(){const q=ed.text.trim().toLowerCase(),l=known.filter(f=>!q||f.name.toLowerCase().includes(q)).slice(0,q?6:4);
+  if($('hits'))hits();if(k==='ask')$('what').focus();else $('dt').focus()}
+function hits(){const q=(site?ed.items.at(-1).name:ed.text).trim().toLowerCase(),l=known.filter(f=>!q||f.name.toLowerCase().includes(q)).slice(0,q?6:4);
   $('hits').innerHTML=l.length?`<div class="hits"><h3>Add again</h3>${l.map(f=>foodRow(f,`type="button" data-u="${known.indexOf(f)}"`,1)).join('')}</div>`:''}
 async function shrink(file){const u=URL.createObjectURL(file),im=new Image();
   try{im.src=u;await im.decode();const W=im.naturalWidth,H=im.naturalHeight,k=Math.min(1,1600/Math.max(W,H)),c=document.createElement('canvas');c.width=Math.max(1,R(W*k));c.height=Math.max(1,R(H*k));
     const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);return await new Promise((ok,no)=>c.toBlob(b=>b?ok(b):no(),'image/jpeg',.9))}
   catch{throw{code:'image_rejected'}}finally{URL.revokeObjectURL(u)}}
-async function addPhoto(file){if(!file)return;if(!images){toast(SAY.images_unavailable);return}
+async function addPhoto(file){if(!file||site)return;if(!images){toast(SAY.images_unavailable);return}
   if(!ed)openLog();if(ed?.k!=='ask')return;const mine=ed;
   try{const b=await shrink(file);if(ed!==mine||ed.k!=='ask')return;setPic(b);show()}catch(e){if(ed===mine)show(say(e))}}
 async function estimate(){if(!ed.text.trim()&&!pic){$('derr').textContent='Describe the food or add a photo first.';$('what').focus();return}
@@ -281,10 +297,12 @@ async function keep(){if(saving)return;const bad=ed.items.findIndex(f=>!text(f.n
   try{await save(ed.date,patch,ed.k==='edit'?'Changes saved':`${l.length===1?l[0].name:l.length+' foods'} added to ${ed.meal.toLowerCase()}${onDay(ed.date)}`);saving=false;if(ed===mine)$('dlg').close()}
   catch(e){saving=false;if(ed===mine)show(why(e)+' Your entry is still here.');else toast(why(e))}}
 $('box').addEventListener('input',e=>{const{i,k}=e.target.dataset;if(e.target.id==='what'){ed.text=e.target.value;hits()}
-  else if(k){const f=ed.items[i];f[k]=e.target.value;if(KEYS.includes(k)){f.est=false;$('t'+i).textContent='';$('dsum').textContent=totals()}}});
+  else if(k){const f=ed.items[i];f[k]=e.target.value;if(site&&k==='name'&&$('hits'))hits();if(KEYS.includes(k)){f.est=false;$('t'+i).textContent='';$('dsum').textContent=totals()}}});
+$('box').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.isComposing&&e.target.dataset.k){e.preventDefault();keep()}});
 $('box').addEventListener('change',e=>{if(e.target.id==='file'){const f=e.target.files[0];e.target.value='';addPhoto(f)}});
 $('box').addEventListener('click',async e=>{const b=e.target.closest('button');if(!b||!ed)return;const d=b.dataset;
   if(d.m){ed.meal=d.m;$('box').querySelectorAll('[data-m]').forEach(x=>x.setAttribute('aria-pressed',x===b))}
+  else if(d.u&&site&&(ed.items.length>1||KEYS.some(k=>ed.items[0][k]!==''))){const f=known[d.u],i=ed.items.length-1;ed.items[i]={...blank(),name:f.name,portion:f.portion,...nums(f)};show();$('n'+i).focus()}
   else if(d.u){const f=known[d.u],{date,meal}=ed;$('dlg').close();again(f,date,meal)}
   else if(d.x){ed.items.splice(d.x,1);show()}
   else if(b.id==='go')estimate();
@@ -308,7 +326,7 @@ $('meals').addEventListener('click',e=>{const b=e.target.closest('button');if(!b
 document.querySelectorAll('[data-g]').forEach(b=>b.onclick=()=>setGoal(b.dataset.g,goals[b.dataset.g]+ +b.dataset.n));
 $('gp').onchange=e=>{setGoal('protein',e.target.value);e.target.value=goals.protein};$('gk').onchange=e=>{setGoal('kcal',e.target.value);e.target.value=goals.kcal};
 addEventListener('paste',e=>{const f=[...e.clipboardData?.files||[]].find(f=>f.type.startsWith('image/'));if(f){e.preventDefault();addPhoto(f)}});
-addEventListener('dragover',e=>{e.preventDefault();document.body.classList.add('drop')});
+addEventListener('dragover',e=>{e.preventDefault();if(!site)document.body.classList.add('drop')});
 addEventListener('dragleave',e=>{if(!e.relatedTarget)document.body.classList.remove('drop')});
 addEventListener('drop',e=>{e.preventDefault();document.body.classList.remove('drop');addPhoto(e.dataTransfer.files[0])});
 setInterval(()=>{const t=today();if(lastDay!==t){if(view===lastDay)view=t;lastDay=t;draw()}},30000);
@@ -318,8 +336,9 @@ async function claudeReady(){sample=await window.claude?.use('sample').catch(()=
   if(ed?.k==='ask'){const a=document.activeElement?.id;show($('derr').textContent);if(a!=='what')$(a)?.focus()}}
 async function boot(s){
   if(s?.view)view=s.view>today()?today():s.view;if(s?.ed){ed=s.ed;show()}
-  draw();claudeReady();
-  db=await window.claude?.use('db').catch(()=>null)??null;
+  draw();
+  if(site){try{db=localDb()}catch{problem='This browser is blocking storage, so food can’t be kept. Allow it, or open the page in a normal window.';$('log').disabled=true;draw();return}}
+  else{claudeReady();db=await window.claude.use('db').catch(()=>null)??null}
   if(!db){problem='Your food log can’t be loaded in this view. Open the page on claude.ai while signed in.';$('log').disabled=true;draw();return}
   const slow=setTimeout(()=>{if(!ready){problem='Your food log can’t be reached yet. Still trying.';draw()}},10000);
   const fail=()=>{clearTimeout(slow);problem='Your food log can’t be loaded right now. Reload the page to try again.';draw()};
